@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+from collections.abc import Iterable
 from contextlib import closing, contextmanager
 import shutil
 import sys
@@ -1043,12 +1044,7 @@ class Builder:
             # Queued after its pieces, so waiting here can't starve the pool
             wait(segments)
             parts = [f.result() for f in segments]
-            once = parts[0]
-            if len(parts) > 1:
-                once = name("once.mp4")
-                listing = name("once.txt")
-                listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts))
-                media.run(["-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(once)])
+            once = _join(parts, name("once.mp4"))
             looped = base.with_suffix(".mp4")
             inputs, graph = _overlay_graph("[0:v]null", final_overlays)
             media.run(["-stream_loop", "-1", "-i", str(once), *inputs, "-filter_complex", graph,
@@ -1186,7 +1182,7 @@ class Builder:
             graph = transition_graph(scene_frames, transitions)
         else:
             listing = work / "segments.txt"
-            listing.write_text("".join(f"file '{p.as_posix()}'\n" for segs in scene_segments for p in segs))
+            listing.write_text(_concat_list(p for segs in scene_segments for p in segs), encoding="utf-8")
             files = [listing]
             args = ["-f", "concat", "-safe", "0", "-i", str(listing)]
             graph = "[0:v]null[vx]"
@@ -1240,7 +1236,7 @@ class Builder:
             font_name = _font_family(font_path)
         ass = work / "captions.ass"
         ass.write_text(subtitles.to_ass(cues, cfg, s.width, s.height, font_name), encoding="utf-8")
-        return f"subtitles=filename='{ass.as_posix()}':fontsdir='{fonts.as_posix()}'"
+        return f"subtitles=filename={_escape_filter_option(ass)}:fontsdir={_escape_filter_option(fonts)}"
 
 
 _SEGMENT_CODEC = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p",
@@ -1432,12 +1428,42 @@ def transition_graph(frames: list[int], transitions: list[tuple[str, float] | No
     return ";".join([*parts, f"[{current}]null[vx]"])
 
 
+def _escape_concat_path(path: Path) -> str:
+    """Quote a path for ffmpeg's concat demuxer (`file '...'`), escaping single quotes."""
+    return "'" + path.as_posix().replace("'", r"'\''") + "'"
+
+
+def _concat_list(paths: Iterable[Path]) -> str:
+    """Lines of an ffmpeg concat demuxer list file for `paths`."""
+    return "".join(f"file {_escape_concat_path(p)}\n" for p in paths)
+
+
+def _escape_filter_level(text: str, special: str) -> str:
+    """Escape one level of ffmpeg filtergraph syntax (special characters and edge whitespace)."""
+    out = ["\\" + ch if ch in special else ch for ch in text]
+    if out and out[0] in " \t\n\r\f\v":
+        out[0] = "\\" + out[0]
+    if len(out) > 1 and out[-1] in " \t\n\r\f\v":
+        out[-1] = "\\" + out[-1]
+    return "".join(out)
+
+
+def _escape_filter_option(value: str | Path) -> str:
+    """Escape an option value for use inside an ffmpeg `-filter_complex` / `-vf` graph.
+
+    Applies ffmpeg's two-level escaping: first for the filter option parser
+    (`\\`, `'`, `:`), then for the filtergraph parser (`\\`, `'`, `,`, `;`, `[`, `]`).
+    """
+    text = value.as_posix() if isinstance(value, Path) else str(value)
+    return _escape_filter_level(_escape_filter_level(text, "\\':"), "\\',;[]")
+
+
 def _join(segments: list[Path], out: Path) -> Path:
     """One file from a scene's segments (stream copy)."""
     if len(segments) == 1:
         return segments[0]
     listing = out.with_suffix(".txt")
-    listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in segments))
+    listing.write_text(_concat_list(segments), encoding="utf-8")
     media.run(["-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(out)])
     return out
 

@@ -252,3 +252,138 @@ def test_segment_range_is_honoured_at_both_ends(project, tmp_path):
     assert result.duration == pytest.approx(1.0, abs=1 / FPS)
     first, source = frame_at(result.video, 0.0, tmp_path), frame_at(project / "clip.mp4", 0.5, tmp_path)
     assert np.abs(first - source).mean() < 6  # starts on the source frame at 0.5 s
+
+
+def test_ffmpeg_escaping_helpers_handle_special_characters():
+    """Unit tests for concat list and two-level filtergraph option escaping."""
+    from narrate.build import _concat_list, _escape_concat_path, _escape_filter_option
+
+    special = Path("/tmp/o'brien:work/a,b;c[1]\\d/seg's:0.mp4")
+    assert _escape_concat_path(special) == "'/tmp/o'\\''brien:work/a,b;c[1]\\d/seg'\\''s:0.mp4'"
+    assert _concat_list([Path("/tmp/plain.mp4"), special]) == (
+        "file '/tmp/plain.mp4'\n"
+        "file '/tmp/o'\\''brien:work/a,b;c[1]\\d/seg'\\''s:0.mp4'\n"
+    )
+
+    assert _escape_filter_option(Path("/tmp/o'brien:work/captions.ass")) == r"/tmp/o\\\'brien\\:work/captions.ass"
+    assert _escape_filter_option("o'brien:work,a;b[1]\\d") == r"o\\\'brien\\:work\,a\;b\[1\]\\\\d"
+    assert _escape_filter_option(" ") == r"\\\ "
+    assert _escape_filter_option("  a  ") == r"\\  a \\\ "
+    assert _escape_filter_option("") == ""
+
+
+def test_work_folder_with_apostrophe_and_colon_muxes_concat_and_subtitles(project):
+    """Concat lists (`segments.txt`, `once.txt`, `_join`) and `subtitles=` escape `'` and `:` in work paths."""
+    import numpy as np
+
+    from narrate.build import _join, _write_wav
+
+    work = project / "o'brien:work,a;b[1]\\sub"
+    work.mkdir()
+    script_text = (
+        "---\nsize: 320x180\n---\n\n"
+        "![](clip.mp4)\n\n![00:00.5-00:01.5](clip.mp4)\n\n"
+        "Captioned narration across segments.\n"
+    )
+    outputs = {}
+    for mode in ("none", "overlay"):
+        sub_work = work / f"run-{mode}"
+        sub_work.mkdir()
+        builder = Builder(parse(script_text, project / "s.md"), SilentSynth(), log=lambda _: None, subtitles=mode)
+        plan = builder.plan_scene(builder.script.scenes[0], sub_work)
+        frames_count = max(1, int(round(plan.duration * FPS)))
+        segs = [f.result() for f in builder._render_scene(plan, frames_count, None, sub_work)]
+        assert len(segs) == 2
+        wav = sub_work / "audio.wav"
+        _write_wav(wav, plan.audio)
+        out = project / f"out-{mode}.mp4"
+        builder._mux(out, [segs], [frames_count], [None], wav, plan.cues, sub_work)
+        assert media.probe(out).duration == pytest.approx(frames_count / FPS, abs=0.05)
+        outputs[mode] = out
+
+    # Burned-in subtitles actually rendered onto the lower frame
+    diff = np.abs(frame_at(outputs["overlay"], 0.5, work) - frame_at(outputs["none"], 0.5, work))
+    assert diff[90:].mean() > 1.0
+
+    # Also exercise `_join` (transition path) and `loop_pass` (`once.txt`) with special chars in work
+    join_work = work / "join's:dir"
+    join_work.mkdir()
+    loop_script = "---\nsize: 320x180\n---\n\n![loop](clip.mp4)\n\n![loop](clip.mp4)\n\n(duration: 5)\n"
+    loop_builder = Builder(parse(loop_script, project / "loop.md"), SilentSynth(), log=lambda _: None)
+    loop_plan = loop_builder.plan_scene(loop_builder.script.scenes[0], join_work)
+    assert loop_plan.layout.repeat
+    loop_segs = [f.result() for f in loop_builder._render_scene(loop_plan, 150, None, join_work)]
+    assert round(media.probe(loop_segs[0]).duration * FPS) == 150
+
+    joined = _join([loop_segs[0], outputs["none"]], join_work / "joined's:all.mp4")
+    assert media.probe(joined).duration == pytest.approx(5.0 + media.probe(outputs["none"]).duration, abs=0.1)
+
+
+def test_build_and_tmpdir_with_apostrophe_and_colon_work_folder(project, monkeypatch):
+    """End-to-end `Builder.build` with `--keep-work` / `workdir` and `TMPDIR` containing `'` and `:`."""
+    import tempfile
+
+    import numpy as np
+
+    from narrate import build as build_mod
+
+    class StubRenderer:
+        def __init__(self, width, height, workdir, local_network=False):
+            self.width, self.height, self.failures = width, height, {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def render(self, spec, out):
+            Image.new("RGB", (self.width, self.height), "black").save(out)
+            return out
+
+    monkeypatch.setattr(build_mod, "FrameRenderer", StubRenderer)
+    Image.new("RGB", (320, 180), "black").save(project / "black.png")
+    script_text = (
+        "---\nsize: 320x180\nsubtitles: overlay\n---\n\n"
+        "![](black.png)\n\n```\nONE\n```\n\n```\nTWO\n```\n\n"
+        "Captioned narration across two slides.\n"
+    )
+    script_path = project / "s.md"
+    script_path.write_text(script_text)
+
+    # 1. Explicit workdir (--keep-work style) with apostrophe and colon
+    keep_work = project / "o'brien:work"
+    res_keep = Builder(parse_file(script_path), SilentSynth(), log=lambda _: None).build(
+        project / "keep.mp4", workdir=keep_work,
+    )
+    assert (keep_work / "segments.txt").is_file()
+    assert (keep_work / "captions.ass").is_file()
+    assert media.probe(res_keep.video).has_subtitles is False
+    assert (frame_at(res_keep.video, 0.5, project)[90:] > 128).mean() > 0.002
+
+    # 2. Automatic temp workdir via TMPDIR with apostrophe and colon, without subtitles
+    tmp_root = project / "o'brien:tmp"
+    tmp_root.mkdir()
+    monkeypatch.setenv("TMPDIR", str(tmp_root))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    seen_work: list[Path] = []
+    real_mkdtemp = tempfile.mkdtemp
+
+    def tracking_mkdtemp(*args, **kwargs):
+        created = real_mkdtemp(*args, **kwargs)
+        seen_work.append(Path(created))
+        return created
+
+    monkeypatch.setattr(build_mod.tempfile, "mkdtemp", tracking_mkdtemp)
+    res_tmp = Builder(parse_file(script_path), SilentSynth(), log=lambda _: None, subtitles="none").build(
+        project / "tmp.mp4",
+    )
+    assert seen_work and seen_work[0].parent == tmp_root
+    assert media.probe(res_tmp.video).duration == pytest.approx(res_tmp.duration, abs=0.05)
+    assert np.asarray(frame_at(res_tmp.video, 0.5, project)[90:] > 128).mean() == 0.0
+
+    # 3. CLI `--keep-work` with apostrophe and colon
+    monkeypatch.chdir(project)
+    assert main(["build", "s.md", "--tts", "silent", "-q", "--keep-work", "cli's:work", "--subtitles", "overlay"]) == 0
+    assert (project / "cli's:work" / "captions.ass").is_file()
+    assert (frame_at(project / "s.mp4", 0.5, project)[90:] > 128).mean() > 0.002
