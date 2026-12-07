@@ -14,8 +14,20 @@ def project(tmp_path):
     (tmp_path / "s.md").write_text("Hello.\n")
     (tmp_path / "photo.jpg").write_bytes(b"jpeg")
     (tmp_path / ".env").write_text("ELEVENLABS_API_KEY=sk_secret\n")
+    (tmp_path / ".hidden-link").symlink_to(tmp_path / "photo.jpg")
     (tmp_path / ".narrate" / "generated" / "web").mkdir(parents=True)
     (tmp_path / ".narrate" / "generated" / "web" / "capture.png").write_bytes(b"png")
+    (tmp_path / ".narrate" / ".env").write_text("ELEVENLABS_API_KEY=sk_secret\n")
+    (tmp_path / ".narrate" / ".git").mkdir()
+    (tmp_path / ".narrate" / ".git" / "config").write_text("[core]\n")
+    (tmp_path / ".narrate" / "generated" / ".env").write_text("ELEVENLABS_API_KEY=sk_secret\n")
+    (tmp_path / ".narrate" / "link").symlink_to(tmp_path / ".env")
+    (tmp_path / ".narrate" / "env-link").symlink_to(tmp_path / ".narrate" / ".env")
+    (tmp_path / ".narrate" / ".hidden-link").symlink_to(tmp_path / "photo.jpg")
+    (tmp_path / "sub" / ".narrate").mkdir(parents=True)
+    (tmp_path / "sub" / ".narrate" / "secret.txt").write_text("secret\n")
+    (tmp_path / ".narrate" / ".narrate").mkdir()
+    (tmp_path / ".narrate" / ".narrate" / "secret.txt").write_text("secret\n")
     return tmp_path
 
 
@@ -61,11 +73,23 @@ def test_a_new_script_is_created_on_first_save(tmp_path):
 
 
 def test_project_files_are_served_but_nothing_outside_or_hidden(client, project):
+    session = client.app.state.session
+    key = session.key
     assert client.get("/files/photo.jpg").content == b"jpeg"
     assert client.get("/files/.narrate/generated/web/capture.png").content == b"png"  # narrate's own folder
-    for path in ("/files/.env", "/files/../etc/passwd", "/files/%2e%2e/%2e%2e/etc/passwd", "/files/missing.png",
-                 "/files/.narrate/../.env"):
-        assert client.get(path).status_code == 404, path
+    assert client.get(f"/pages/{key}/.narrate/generated/web/capture.png").content == b"png"
+    refused = (
+        ".env", "../etc/passwd", "%2e%2e/%2e%2e/etc/passwd", "missing.png", ".hidden-link",
+        ".narrate/../.env", ".narrate/.env", ".narrate/%2eenv", ".narrate/.git/config",
+        ".narrate/generated/.env", ".narrate/.env/%2e%2e/generated/web/capture.png",
+        ".narrate/link", ".narrate/env-link", ".narrate/.hidden-link",
+        "sub/.narrate/secret.txt", ".narrate/.narrate/secret.txt",
+    )
+    for rel in refused:
+        assert client.get(f"/files/{rel}").status_code == 404, f"/files/{rel}"
+        assert client.get(f"/pages/{key}/{rel}").status_code == 404, f"/pages/{key}/{rel}"
+    assert session.project_file(".narrate/.env/../generated/web/capture.png") is None
+    assert session.project_file("sub/../photo.jpg") is None
 
 
 def test_files_are_served_from_folders_reached_through_a_link(project, tmp_path_factory, monkeypatch):

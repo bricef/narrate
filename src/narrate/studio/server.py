@@ -17,7 +17,7 @@ import shutil
 import tempfile
 from collections import OrderedDict
 from collections.abc import Iterable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -53,6 +53,12 @@ def version_of(path: Path) -> str:
 
 class Conflict(Exception):
     """The file changed on disk since the editor loaded it."""
+
+
+def _has_hidden_part(parts: tuple[str, ...]) -> bool:
+    """Whether any segment is hidden (.env, .git, ...), apart from .narrate/ at the project root."""
+    inside = parts[1:] if parts[:1] == (".narrate",) else parts
+    return any(part.startswith(".") for part in inside)
 
 
 class Session:
@@ -147,12 +153,15 @@ class Session:
 
     def project_file(self, relative: str) -> Path | None:
         """A file inside the project folder, or None. Hidden files are refused, since
-        the folder may hold secrets such as .env, except narrate's own .narrate/."""
+        the folder may hold secrets such as .env, except narrate's own .narrate/ at the root."""
+        req = PurePosixPath(relative)
+        if (not req.parts or req.is_absolute() or "\\" in relative or "\x00" in relative
+                or ".." in req.parts or _has_hidden_part(req.parts)):
+            return None
         path = (self.project / relative).resolve()
         if not path.is_relative_to(self.project) or not path.is_file():
             return None
-        parts = path.relative_to(self.project).parts
-        if any(p.startswith(".") for p in parts) and parts[0] != ".narrate":
+        if _has_hidden_part(path.relative_to(self.project).parts):
             return None
         return path
 

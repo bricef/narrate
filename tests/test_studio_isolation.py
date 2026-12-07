@@ -65,6 +65,16 @@ def project(tmp_path, monkeypatch):
     (tmp_path / "answer.js").write_text("export const answer = 42;\n")
     (tmp_path / "probe.ttf").write_bytes(ImageFont.load_default(10).font_bytes)  # Pillow's own font
     (tmp_path / ".env").write_text("ELEVENLABS_API_KEY=sk_secret\n")
+    (tmp_path / ".hidden-link").symlink_to(tmp_path / "probe.html")
+    (tmp_path / ".narrate" / "generated" / "web").mkdir(parents=True)
+    (tmp_path / ".narrate" / "generated" / "web" / "capture.png").write_bytes(b"png")
+    (tmp_path / ".narrate" / ".env").write_text("ELEVENLABS_API_KEY=sk_secret\n")
+    (tmp_path / ".narrate" / ".hidden-link").symlink_to(tmp_path / "probe.html")
+    (tmp_path / ".narrate" / "env-link").symlink_to(tmp_path / ".narrate" / ".env")
+    (tmp_path / "sub" / ".narrate").mkdir(parents=True)
+    (tmp_path / "sub" / ".narrate" / "secret.txt").write_text("secret\n")
+    (tmp_path / ".narrate" / ".narrate").mkdir()
+    (tmp_path / ".narrate" / ".narrate" / "secret.txt").write_text("secret\n")
     return tmp_path
 
 
@@ -80,7 +90,12 @@ def test_project_files_are_sandboxed_and_only_the_preview_can_read_them(project)
         # Read by its sandbox, whose origin is "null"; the key keeps other sites' sandboxes out
         assert page.headers["access-control-allow-origin"] == "null" and "x-frame-options" not in page.headers
         assert client.get(f"/pages/{key}/data.json").headers["access-control-allow-origin"] == "null"
+        assert client.get(f"/pages/{key}/.narrate/generated/web/capture.png").content == b"png"
         for wrong in ("/pages/probe.html", "/pages/x/probe.html", f"/pages/{key[:-1]}/probe.html", f"/pages/{key}/.env",
+                      f"/pages/{key}/.hidden-link", f"/pages/{key}/.narrate/.env", f"/pages/{key}/.narrate/%2eenv",
+                      f"/pages/{key}/.narrate/.hidden-link", f"/pages/{key}/.narrate/env-link",
+                      f"/pages/{key}/.narrate/.env/%2e%2e/generated/web/capture.png",
+                      f"/pages/{key}/sub/.narrate/secret.txt", f"/pages/{key}/.narrate/.narrate/secret.txt",
                       f"/pages/{key}/..%2Fs.md"):
             assert client.get(wrong).status_code == 404, wrong
         # Opened by the app, or by hand, files and scratch files are sandboxed too, and no other origin reads them
