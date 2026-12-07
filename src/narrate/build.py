@@ -26,8 +26,9 @@ import numpy as np
 
 from . import media, motion, music, network, pages, render, subtitles, voicemap
 from .config import (
-    BUILTIN_MUSIC, FPS, XFADE, ConfigError, Settings, SubtitleConfig, parse_pitch, parse_transition, parse_color, parse_number, parse_size, parse_speed,
-    OverlaySpec, parse_overlay, parse_time, parse_volume, settings_from_header, subtitles_with_mode,
+    BUILTIN_MUSIC, FPS, XFADE, Background, ConfigError, Settings, SubtitleConfig, parse_pitch, parse_transition,
+    parse_color, parse_number, parse_size, parse_speed, OverlaySpec, parse_overlay, parse_time, parse_volume,
+    settings_from_header, subtitles_with_mode,
 )
 from .doctor import find_font
 from .frames import FrameRenderer, FrameSpec, SlideSpec
@@ -1149,12 +1150,12 @@ class Builder:
         bg = self.settings.background
         if bg is None:
             return None
-        candidate = self.script.base_dir / bg.source
-        if not candidate.is_file():
-            if bg.source not in BUILTIN_MUSIC:
-                raise BuildError(f"background file not found: {bg.source}")
+        source = background_source(self.script.base_dir, bg)
+        if isinstance(source, Path):
+            candidate = source
+        else:
             try:
-                candidate = music.track(bg.source)  # narrate's own rendering of Narakeet's track name
+                candidate = music.track(source)  # narrate's own rendering of Narakeet's track name
             except OSError as e:  # writing it to the cache
                 raise BuildError(f"background track {bg.source} couldn't be made: {e}") from None
         media.ffmpeg()  # found (or fetched) first, so that a problem with ffmpeg isn't blamed on the file
@@ -1245,6 +1246,16 @@ class Builder:
 
 _SEGMENT_CODEC = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p",
                   "-r", str(FPS), "-video_track_timescale", "15360"]
+
+
+def background_source(base_dir: Path, bg: Background) -> Path | str:
+    """Where the background music comes from: the project's file, or a built-in track name."""
+    candidate = base_dir / bg.source
+    if candidate.is_file():
+        return candidate
+    if bg.source in BUILTIN_MUSIC:
+        return bg.source
+    raise BuildError(f"background file not found: {bg.source}")
 
 
 def _choice(value: Any, allowed: set[str], what: str) -> str:

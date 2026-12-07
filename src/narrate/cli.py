@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import media, project, render
-from .build import Builder, BuildError
+from .build import Builder, BuildError, background_source
 from .config import ConfigError, settings_from_header
 from .doctor import SetupError, require_writable_cache, run_checks
 from .voicemap import VoiceMapError
@@ -260,6 +260,11 @@ def _check(path: Path) -> int:
     media_blocks = [b for scene in script.scenes for b in scene.blocks if isinstance(b, Media)]
     missing = [f"line {b.line}: file not found: {b.path}"
                for b in media_blocks if not b.render and not (script.base_dir / b.path).is_file()]
+    if settings.background is not None:
+        try:
+            background_source(script.base_dir, settings.background)
+        except BuildError as e:
+            missing.append(f"line 1: {e}")
     # Overlay pages (#59): the header's, and each scene's
     overlays = [(1, spec) for spec in settings.overlays]
     for b in (b for scene in script.scenes for b in scene.blocks):

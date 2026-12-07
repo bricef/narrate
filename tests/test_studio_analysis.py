@@ -97,3 +97,16 @@ def test_an_engine_that_cant_start_is_reported(tmp_path, monkeypatch):
     with TestClient(create_app(tmp_path / "s.md", "elevenlabs", hosts=["testserver"])) as client:
         response = client.post("/api/analyse", json={"text": "Hi.\n"})
     assert response.status_code == 503 and "ELEVENLABS_API_KEY" in response.json()["error"]
+
+
+def test_missing_background_is_reported_without_stopping_timing(tmp_path, monkeypatch):
+    from narrate import music
+
+    monkeypatch.setattr(music, "track", lambda *a: pytest.fail("analyse must not render built-in music"))
+    script = tmp_path / "s.md"
+    missing = analyse("---\nbackground: nope.mp3\n---\n\nHello.\n", script, SilentSynth())
+    assert missing["problems"] == [{"line": 1, "severity": "error", "message": "background file not found: nope.mp3"}]
+    assert missing["scenes"][0]["duration"] > 0
+
+    builtin = analyse("---\nbackground: uplifting-2\n---\n\nHello.\n", script, SilentSynth())
+    assert builtin["problems"] == [] and builtin["scenes"][0]["duration"] > 0

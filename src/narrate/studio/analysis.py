@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 
 from .. import media, motion, render, web
-from ..build import SR, Builder, BuildError, ScenePlan, merge_groups
+from ..build import SR, Builder, BuildError, ScenePlan, background_source, merge_groups
 from ..config import ConfigError, Settings, parse_overlay
 from ..script import ANIMATED_SIZES, SIZES, Directive, Media, Narration, Render, Scene, ScriptError, Slide, parse
 from ..text import MARK_RE
@@ -291,12 +291,17 @@ def run(text: str, script: Path, synth: Any) -> Analysis:
     estimator = EstimatingSynth(synth)
     try:
         builder = Builder(parsed, estimator, log=lambda _: None, measure_pages=False)
-        problems += [_problem(1, f"file not found: {spec.file}") for spec in builder.settings.overlays
-                     if not (parsed.base_dir / spec.file).is_file()]  # the header's overlay pages (#59)
     except BuildError as e:
         problems.append(_problem(e.line, str(e)))
         return Analysis({"id": text_id(text), "problems": problems + [_warning(w) for w in parsed.warnings],
                          "scenes": [], "duration": None, "missing": None}, text=text)
+    problems += [_problem(1, f"file not found: {spec.file}") for spec in builder.settings.overlays
+                 if not (parsed.base_dir / spec.file).is_file()]  # the header's overlay pages (#59)
+    if builder.settings.background is not None:
+        try:
+            background_source(parsed.base_dir, builder.settings.background)
+        except BuildError as e:
+            problems.append(_problem(1, str(e)))
 
     scenes: list[dict] = []
     kept: dict[int, ScenePlan] = {}

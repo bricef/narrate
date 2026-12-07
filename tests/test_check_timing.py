@@ -62,6 +62,58 @@ def test_plain_check_is_unchanged(script, capsys):
     assert capsys.readouterr().out.strip() == f"{script}: 2 scenes, 2 blocks, 0 warnings, 0 missing files"
 
 
+def test_missing_background_file_is_an_error(script, capsys):
+    script.write_text(SCRIPT.replace("size: 320x180\n", "size: 320x180\nbackground: nope.mp3 0.5 fade-in\n"))
+
+    assert cli.main(["check", str(script), "--timing"]) == 1
+    err = capsys.readouterr().err
+    assert f"error: {script}: line 1: background file not found: nope.mp3" in err
+
+    assert cli.main(["check", str(script), "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["problems"] == [{"line": 1, "severity": "error", "message": "background file not found: nope.mp3"}]
+    assert [s["index"] for s in report["scenes"]] == [1, 2] and report["duration"] > 0
+
+    assert cli.main(["check", str(script)]) == 1
+    out = capsys.readouterr()
+    assert f"error: {script}: line 1: background file not found: nope.mp3" in out.err
+    assert "1 missing files" in out.out
+
+
+def test_missing_background_fails_check_timing_with_silent_tts(tmp_path, capsys):
+    path = tmp_path / "script.md"
+    path.write_text("---\nbackground: nope.mp3\n---\n\nThe first scene.\n\n---\n\nThe second scene.\n")
+
+    assert cli.main(["check", str(path), "--timing", "--tts", "silent"]) == 1
+    out = capsys.readouterr()
+    assert f"error: {path}: line 1: background file not found: nope.mp3" in out.err
+    assert f"{path}: 2 scenes," in out.out
+
+
+def test_builtin_and_existing_background_tracks_pass_without_decoding(script, capsys, monkeypatch):
+    from narrate import media, music
+
+    monkeypatch.setattr(music, "track", lambda *a: pytest.fail("check must not render built-in music"))
+    monkeypatch.setattr(media, "decode_audio", lambda *a, **kw: pytest.fail("check must not decode music"))
+
+    for source in (*music.TRACKS, "uplifting-2 0.4 fade-in fade-out"):
+        script.write_text(SCRIPT.replace("size: 320x180\n", f"size: 320x180\nbackground: {source}\n"))
+        assert cli.main(["check", str(script), "--timing"]) == 0
+        capsys.readouterr()
+        assert cli.main(["check", str(script), "--json"]) == 0
+        assert json.loads(capsys.readouterr().out)["problems"] == []
+        assert cli.main(["check", str(script)]) == 0
+        assert "0 missing files" in capsys.readouterr().out
+
+    for name in ("music.mp3", "uplifting-2"):
+        (script.parent / name).write_bytes(b"")
+        script.write_text(SCRIPT.replace("size: 320x180\n", f"size: 320x180\nbackground: {name}\n"))
+        assert cli.main(["check", str(script), "--timing"]) == 0
+        capsys.readouterr()
+        assert cli.main(["check", str(script)]) == 0
+        assert "0 missing files" in capsys.readouterr().out
+
+
 # -- ElevenLabs priced without a key (#71) ----------------------------------------------------
 
 @pytest.fixture
