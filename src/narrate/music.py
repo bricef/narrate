@@ -12,6 +12,7 @@ precedence.
 from __future__ import annotations
 
 import os
+import tempfile
 import wave
 from pathlib import Path
 
@@ -219,13 +220,21 @@ def track(name: str) -> Path:
         if (measured := media.loudness(audio, SR)) is not None:
             audio = audio * 10 ** ((LEVEL_LUFS - measured) / 20)
         pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2")
-        part = path.with_suffix(".part")
         # Opened first: when wave.open opens a file that can't be written, its half-made writer
         # complains again as it's collected, after the error itself (#90)
-        with open(part, "wb") as raw, wave.open(raw, "wb") as w:
-            w.setnchannels(1)
-            w.setsampwidth(2)
-            w.setframerate(SR)
-            w.writeframes(pcm.tobytes())
-        part.rename(path)
+        tmp: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f"{name}.", suffix=".part", delete=False) as raw:
+                tmp = Path(raw.name)
+                with wave.open(raw, "wb") as w:
+                    w.setnchannels(1)
+                    w.setsampwidth(2)
+                    w.setframerate(SR)
+                    w.writeframes(pcm.tobytes())
+            tmp.chmod(0o644)
+            os.replace(tmp, path)
+        except BaseException:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
+            raise
     return path

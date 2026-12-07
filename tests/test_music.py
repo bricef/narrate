@@ -1,5 +1,11 @@
+from concurrent.futures import ThreadPoolExecutor
 import errno
 import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
 import wave
 
 import numpy as np
@@ -137,15 +143,112 @@ def test_a_track_that_cant_be_written_is_one_line_of_error(tmp_path, monkeypatch
     media.ffmpeg()  # resolved before switching tools folders, so it isn't fetched again
     tools = tmp_path / "tools"
     part = tools / "music" / f"v{music.VERSION}" / "uplifting-2.part"
-    part.mkdir(parents=True)  # where the track is written first: as a folder, it can't be opened, even by root
+
+    def refuse(*args, **kwargs):
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(part))
+
     monkeypatch.setenv("NARRATE_TOOLS", str(tools))
     monkeypatch.delenv("NARRATE_MUSIC_DIR", raising=False)
+    monkeypatch.setattr(tempfile, "NamedTemporaryFile", refuse)
     with_music_problem(tmp_path, monkeypatch, lambda project, monkeypatch: ("uplifting-2", None))
     monkeypatch.chdir(tmp_path)
     assert main(["build", "s.md", "--tts", "silent", "-q"]) == 2
-    error = f"[Errno {errno.EISDIR}] {os.strerror(errno.EISDIR)}: {str(part)!r}"
+    error = f"[Errno {errno.EACCES}] {os.strerror(errno.EACCES)}: {str(part)!r}"
     assert capsys.readouterr().err.splitlines() == [
         f"error: s.md: background track uplifting-2 couldn't be made: {error}"]
+
+
+def test_concurrent_processes_make_the_same_track(rendered, tmp_path):
+    tools = tmp_path / "tools"
+    env = {**os.environ, "NARRATE_TOOLS": str(tools), "NARRATE_FFMPEG": media.ffmpeg()}
+    env.pop("NARRATE_MUSIC_DIR", None)
+    code = (
+        "import sys\n"
+        "from narrate import music\n"
+        "print('ready', flush=True)\n"
+        "sys.stdin.readline()\n"
+        "print(music.track(sys.argv[1]))\n"
+    )
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", code, "ukulele-2"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, env=env,
+        )
+        for _ in range(4)
+    ]
+    try:
+        for p in procs:
+            assert p.stdout.readline().strip() == "ready"
+        for p in procs:
+            p.stdin.write("go\n")
+            p.stdin.flush()
+        outputs = []
+        for p in procs:
+            out, err = p.communicate(timeout=60)
+            assert p.returncode == 0, err
+            outputs.append(Path(out.strip()))
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+    expected = tools / "music" / f"v{music.VERSION}" / "ukulele-2.wav"
+    assert outputs == [expected] * 4
+    assert expected.read_bytes() == rendered["ukulele-2"].read_bytes()
+    assert list(expected.parent.iterdir()) == [expected]
+    assert (expected.stat().st_mode & 0o777) == 0o644
+
+
+def test_concurrent_writers_do_not_collide(rendered, tmp_path, monkeypatch):
+    tools = tmp_path / "tools"
+    monkeypatch.setenv("NARRATE_TOOLS", str(tools))
+    monkeypatch.delenv("NARRATE_MUSIC_DIR", raising=False)
+    samples = music.SYNTHS["ukulele-2"]()
+    monkeypatch.setitem(music.SYNTHS, "ukulele-2", lambda: samples)
+    orig_writeframes = wave.Wave_write.writeframes
+    barrier = threading.Barrier(4)
+
+    def synced_writeframes(self, data):
+        barrier.wait(timeout=15)
+        return orig_writeframes(self, data)
+
+    monkeypatch.setattr(wave.Wave_write, "writeframes", synced_writeframes)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda _: music.track("ukulele-2"), range(4)))
+    expected = tools / "music" / f"v{music.VERSION}" / "ukulele-2.wav"
+    assert results == [expected] * 4
+    assert expected.read_bytes() == rendered["ukulele-2"].read_bytes()
+    assert list(expected.parent.iterdir()) == [expected]
+    assert (expected.stat().st_mode & 0o777) == 0o644
+
+
+@pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning")
+@pytest.mark.parametrize("stage", ["write", "replace"])
+def test_failed_write_cleans_up_temp_file(tmp_path, monkeypatch, stage):
+    tools = tmp_path / "tools"
+    music_dir = tools / "music" / f"v{music.VERSION}"
+    monkeypatch.setenv("NARRATE_TOOLS", str(tools))
+    monkeypatch.delenv("NARRATE_MUSIC_DIR", raising=False)
+    monkeypatch.setitem(music.SYNTHS, "ukulele-2", lambda: np.zeros(music.SR, dtype=np.float32))
+    monkeypatch.setattr(media, "loudness", lambda audio, sr: -30.0)
+    if stage == "write":
+        def fail_write(self, data):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        monkeypatch.setattr(wave.Wave_write, "writeframes", fail_write)
+    else:
+        orig_replace = os.replace
+
+        def fail_replace(src, dst):
+            if Path(src).parent == music_dir:
+                raise OSError(errno.EPERM, "Operation not permitted")
+            return orig_replace(src, dst)
+
+        monkeypatch.setattr(os, "replace", fail_replace)
+    with pytest.raises(OSError):
+        music.track("ukulele-2")
+    assert list(music_dir.iterdir()) == []
 
 
 def no_ffmpeg(project, monkeypatch):
