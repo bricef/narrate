@@ -246,10 +246,14 @@ narrate build project.zip                 # a ZIP of the script and its files
 
   Lengths are exact for speech already synthesised with that engine (by a
   build, or the studio) and estimated from the text elsewhere, marked `≈`.
-  `--json` prints the same report for programs. `--tts elevenlabs` works
-  without an ElevenLabs key, so you can see what a build would spend before
-  setting one up: it reads the speech cache and estimates the rest, without
-  calling ElevenLabs.
+  `--json` prints the full report for programs, including each scene's
+  `start`, `duration`, `marks` (cue times in seconds from the scene's start,
+  for narration blocks `"1"`, `"2"`, … and any `<mark/>`), `mark_places` (each
+  `<mark/>`'s `line`, `column` and `length` in the script) and `estimated`
+  (`false` once all speech in the scene is cached, `true` when any paragraph is
+  estimated). `--tts elevenlabs` works without an ElevenLabs key, so you can
+  see what a build would spend before setting one up: it reads the speech
+  cache and estimates the rest, without calling ElevenLabs.
 - **Local addresses:** the pages a build captures reach only public
   addresses. That's `render:web` pages, HTML scenes, overlays and slides, and
   everything they load. So a script can't put what's on this machine or your
@@ -673,7 +677,7 @@ curl -sO $api/jobs/j_19a…/outputs/intro.mp4
 | --- | --- |
 | `POST /v1/files/missing` | `{hashes}`: which of these files to upload |
 | `PUT /v1/files/{sha256}` | upload one; refused if its content doesn't match |
-| `POST /v1/check` | `{project, tts}`: `narrate check --timing --json`, answered at once: problems with their lines, scene times, and what the engine would be sent |
+| `POST /v1/check` | `{project, tts}`: `narrate check --timing --json`, answered at once: problems with their lines, scene times and cue `marks`, and what the engine would be sent |
 | `GET /v1/voices` | every voice, with what it becomes on an engine (`?tts=elevenlabs`) |
 | `POST /v1/auditions` | `{voice, text, tts}`: a short sample as a script would read it; an audio job, answered when it's done |
 | `POST /v1/jobs` | start a job: `{kind, project, options}`, or `{kind, media, options}` to review |
@@ -864,7 +868,7 @@ models, the cache and the ElevenLabs key, and prints a fix for each problem.
 | `narrate audio SCRIPT [-o OUT]` | render the narration only (also takes `--subtitles`, `--transcript` and `--usage`) |
 | `narrate hear VIDEO [--script SCRIPT]` | what speech-to-text hears, and where it differs from the script (`--json`, `--usage`) |
 | `narrate frames VIDEO [--script SCRIPT]` | a contact sheet of the video's frames (`--at`, `--every`, `--count`, `-o`, `--usage`) |
-| `narrate check SCRIPT [--timing]` | report missing files and problems, without rendering; `--timing` adds scene lengths, the total and what synthesis would cost (`--json` for programs) |
+| `narrate check SCRIPT [--timing] [--json]` | report missing files and problems, without rendering; `--timing` adds scene lengths, the total and what synthesis would cost (`--json` for programs, with cue `marks`, `mark_places` and `estimated`) |
 | `narrate callouts FILE` | write a page for placing callouts on an image or a clip's frame |
 | `narrate voices [SCRIPT]` | list voices, and a script's `voices.yaml` pins |
 | `narrate models` | download the voice, speech-to-text, ffmpeg and mermaid.js files now |

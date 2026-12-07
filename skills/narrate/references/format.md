@@ -222,6 +222,8 @@ flowchart LR
 - **Cues** (CSS custom properties, in seconds from the page's start): `--cue-1`, `--cue-2`, … when each
   narration block starts; `--cue-NAME` when the voice reaches `<mark name="NAME"/>` (plain or SSML);
   `--narrate-duration`. Scripts get `window.narrate.duration` and `window.narrate.cues`.
+  `narrate check S --timing --json` reports each scene's `marks`, `mark_places` and `estimated`
+  (exact once cached).
 - No network, and no `<video>`/`<audio>` inside. See `html-scenes.md` for how to write them.
 
 **Overlays** (narrate only): a transparent web page laid over the picture, such as a ticker, a lower third,
@@ -324,7 +326,7 @@ a legend or labels.
 
 | Command | Does |
 | --- | --- |
-| `narrate check S [--timing --tts E] [--json]` | problems with lines; with `--timing`, scene lengths, total, characters to synthesise |
+| `narrate check S [--timing --tts E] [--json]` | problems with lines; with `--timing`, scene lengths, total, characters to synthesise (`--json` includes cue `marks`, `mark_places` and `estimated`) |
 | `narrate build S --tts E [-o OUT.mp4]` | the video, poster (`.jpg`), and any subtitle files or transcript |
 | `narrate build S --scenes 3` (or `3-5`, `2,4`) | just those scenes, exactly as in the whole video (`S-scene-3.mp4`) |
 | `narrate build S --subtitles MODE --transcript` | choose subtitle outputs and a transcript for this build |

@@ -87,6 +87,12 @@ start:
   `window.narrate.cues.fleet`) and `window.narrate.duration`, set before your scripts run.
 - **The page's own start:** cues count from when the page appears. That differs from the scene's
   start when another picture comes first in the scene.
+- **Cue times before or after building:** `narrate check script.md --timing --json --tts E` gives
+  each scene's `marks` (seconds from the scene's start for `"1"`, `"2"`, … and each `<mark/>`) and
+  `mark_places` (each `<mark/>`'s `line`, `column` and `length` in the script). For Kokoro and
+  ElevenLabs, `estimated` is `true` until that engine's speech is cached (by a build or in the
+  studio), and `false` once the times are exact. When another picture comes first in the scene,
+  subtract the page's `start` in `visuals` to get the page's own cue time.
 
 ## How long it lasts
 
@@ -166,12 +172,16 @@ same way, with two differences:
 
 You can't watch it, so look at moments:
 1. Build a silent preview: `narrate build script.md --tts silent -o preview.mp4`.
-2. Look at the start, middle and end of the scene.
-   - Find the scene's start and length with `narrate check script.md --timing --tts silent`.
-   - Then take frames, for example for a scene from 12.0 to 19.5 s:
-     `narrate frames preview.mp4 --at 12.3,14,16,19.2 -o scene4.png`.
+2. Look at the start, each cue and the end of the scene.
+   - Run `narrate check script.md --timing --json --tts silent`. Each scene has `start`,
+     `duration` and `marks` (every paragraph and `<mark/>` cue, in seconds from the scene's start).
+   - Then take frames around `start + marks[cue]`, for example for a scene starting at 12.0 s and
+     ending at 19.5 s with a `fleet` mark at 2.1 s (14.1 s in the video):
+     `narrate frames preview.mp4 --at 12.3,14.0,14.6,19.2 -o scene4.png`.
    - Check that each element appears when its words come, and that nothing overlaps or overflows.
 3. **Re-check after the real voice:** Kokoro's timing differs from the silent estimate. After a
-   Kokoro build, take frames again with `--tts kokoro` timings.
+   Kokoro build, run `narrate check script.md --timing --json --tts kokoro` again: the speech is
+   now cached (`estimated: false`), so `marks` holds the exact cue times. Take frames again at
+   those moments.
 4. **Opening the page in a browser** shows it with the fallback delays: a quick check of layout,
    not of timing.

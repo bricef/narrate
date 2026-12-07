@@ -582,6 +582,12 @@ Five hundred and thirty-one pull requests merged. <mark name="fleet"/>A hundred 
     before the word at the cursor, named after the word.
 - **Timing:** times count from the page's start, which matters when it follows
   another picture in the scene.
+- **Cue times:** `narrate check script.md --timing --json` reports each scene's
+  `marks` (cue times in seconds from the scene's start, for `"1"`, `"2"`, …
+  and each `<mark/>`) and `mark_places` (each `<mark/>`'s `line`, `column` and
+  `length` in the script). For Kokoro and ElevenLabs, `estimated` is `true`
+  until the scene's speech is cached, and `false` once it is exact
+  ([Build a video](building.md#build-a-video)).
 - **Not here:** pages in merged scenes (`narration-mode: merge`) get no cues.
 
 ## Lay a web page over the picture

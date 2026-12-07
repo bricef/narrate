@@ -51,6 +51,9 @@ expect it to be slower than later ones.
    - **Length:** it lists each scene's length and the total. Adjust the words
      until the total meets the brief. Lengths marked `≈` are estimates until
      the speech is synthesised.
+   - **Cue times:** add `--json` for each scene's cues (`marks` in seconds from
+     the scene's start, and `mark_places` for `<mark/>` positions), with
+     `estimated` `false` once that engine's speech is cached.
 5. **Preview silently:**
    `narrate build script.md --tts silent -o preview.mp4`
    - **Speed:** it builds in seconds, with silence timed like speech.
