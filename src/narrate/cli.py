@@ -384,7 +384,7 @@ def cmd_studio(args: argparse.Namespace) -> int:
     if not script.parent.resolve().is_dir():
         print(f"error: no folder {script.parent}", file=sys.stderr)
         return 2
-    serve(script, args.host, args.port, args.open, args.tts, args.allow_host)
+    serve(script, args.host, args.port, args.open, args.tts, args.allow_host, args.allow_local_network)
     return 0
 
 
@@ -543,6 +543,10 @@ def parser() -> argparse.ArgumentParser:
     studio.add_argument("--open", action="store_true", help="open the studio in a browser")
     studio.add_argument("--tts", choices=["auto", "kokoro", "elevenlabs", "silent"], default="kokoro",
                         help="speech engine for previews and builds (default kokoro, which is free)")
+    studio.add_argument("--allow-local-network", action="store_true",
+                        help="let builds' captured pages reach this machine and private networks, as render:web of "
+                             "http://localhost:3000 needs (default: public addresses only; or "
+                             "$NARRATE_ALLOW_LOCAL_NETWORK=1)")
     studio.set_defaults(func=cmd_studio)
 
     serve = sub.add_parser("serve", help="serve narrate's capabilities over HTTP, for your own programs")

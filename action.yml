@@ -23,6 +23,9 @@ inputs:
   transcript:
     description: "true to also write what's spoken as plain text (<output>.transcript.txt)"
     default: "false"
+  allow-local-network:
+    description: "true to let captured pages reach this machine and private networks, such as a server started in the job (runs Docker with --network host; reaches runner localhost on Linux, or the VM on Docker Desktop unless host networking is enabled)"
+    default: "false"
   image:
     description: "The narrate container image to build with. By default, the image of the release the action is used at: ghcr.io/bricef/narrate:1.2.3 for @v1.2.3, ghcr.io/bricef/narrate:0 for @v0, and ghcr.io/bricef/narrate:latest for a branch or a commit"
     default: ""
@@ -123,15 +126,21 @@ runs:
         TTS: ${{ inputs.tts }}
         SUBTITLES: ${{ inputs.subtitles }}
         TRANSCRIPT: ${{ inputs.transcript }}
+        ALLOW_LOCAL_NETWORK: ${{ inputs.allow-local-network }}
       run: |
         cache="$HOME/.cache/narrate-image"
         mkdir -p "$cache" "$(dirname "$OUTPUT")"
+        docker_opts=()
         extra=()
         if [ -n "$SUBTITLES" ]; then extra+=(--subtitles "$SUBTITLES"); fi
         if [ "$TRANSCRIPT" = "true" ]; then extra+=(--transcript); fi
+        if [ "$ALLOW_LOCAL_NETWORK" = "true" ]; then
+          docker_opts+=(--network host)
+          extra+=(--allow-local-network)
+        fi
         docker run --rm --user "$(id -u):$(id -g)" \
           -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$PWD" -v "$cache:/cache" \
-          -e ELEVENLABS_API_KEY "$IMAGE" build "$SOURCE" -o "$OUTPUT" --tts "$TTS" "${extra[@]}"
+          -e ELEVENLABS_API_KEY "${docker_opts[@]}" "$IMAGE" build "$SOURCE" -o "$OUTPUT" --tts "$TTS" "${extra[@]}"
         base="${OUTPUT%.*}"
         echo "video-file=$OUTPUT" >> "$GITHUB_OUTPUT"
         echo "poster-file=$base.jpg" >> "$GITHUB_OUTPUT"

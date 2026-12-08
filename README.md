@@ -244,6 +244,7 @@ script renders, so for builds that change only when you say so, pin a
 | `elevenlabs-api-key` | none | an ElevenLabs key, from a secret |
 | `subtitles` | none | the subtitles for this build: `none`, `external`, `embed`, `overlay`, `overlay-background` or `tiktok` (the script decides when empty) |
 | `transcript` | `false` | `true` also writes what's spoken as plain text |
+| `allow-local-network` | `false` | `true` lets captured pages reach this machine and private networks |
 | `image` | the release's | the narrate image to build with, such as `ghcr.io/bricef/narrate:latest` |
 
 Outputs: `video-file`, `poster-file`, `srt-file` and `vtt-file` when subtitles

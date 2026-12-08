@@ -271,6 +271,20 @@ def test_render_web_of_a_local_address_fails_and_names_it(tmp_path, site, monkey
     assert site.asked == ["/page.html"] * 2
 
 
+def test_script_header_cannot_grant_local_network(tmp_path, monkeypatch):
+    monkeypatch.delenv("NARRATE_ALLOW_LOCAL_NETWORK", raising=False)
+    script = tmp_path / "s.md"
+    script.write_text("---\nallow-local-network: true\nallow_local_network: true\n---\n\n"
+                      "(allow-local-network: true)\n\nHello.\n")
+    parsed = parse_file(script)
+    builder = Builder(parsed, SilentSynth(), log=lambda _: None)
+    assert builder.local_network is False
+    warnings = "\n".join(parsed.warnings)
+    assert "unknown property 'allow-local-network' ignored" in warnings
+    assert "unknown property 'allow_local_network' ignored" in warnings
+    assert "unknown stage direction (allow-local-network:" in warnings
+
+
 def test_a_name_that_resolves_to_this_machine_is_refused(tmp_path, site, monkeypatch):
     # DNS rebinding: a name that looks public, answered with 127.0.0.1 when the page is loaded
     resolve = network.resolve

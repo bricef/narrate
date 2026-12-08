@@ -76,8 +76,9 @@ class BuildRun:
 
     async def run(self) -> None:
         script = self.session.script
-        self.child = Child(["build", str(script), "--tts", self.session.engine, "-o", str(self.out), *self.args],
-                           cwd=script.parent, on_progress=lambda p: self.update(state="running", **p))
+        extra = ["--allow-local-network"] if self.session.local_network else []
+        command = ["build", str(script), "--tts", self.session.engine, "-o", str(self.out), *extra, *self.args]
+        self.child = Child(command, cwd=script.parent, on_progress=lambda p: self.update(state="running", **p))
         if self.cancelled:  # cancelled before it started
             self.child.cancel()
         else:

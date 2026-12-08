@@ -58,11 +58,12 @@ class Conflict(Exception):
 class Session:
     """The script being edited, the engine it's previewed with, and everyone listening for changes."""
 
-    def __init__(self, script: Path, engine: str = "kokoro"):
+    def __init__(self, script: Path, engine: str = "kokoro", local_network: bool = False):
         self.script = script.resolve()
         self.project = self.script.parent
         self.version = version_of(self.script)
         self.engine = engine
+        self.local_network = local_network
         self._synth = None
         self._listeners: set[asyncio.Queue] = set()
         self.key = secrets.token_urlsafe(16)  # in the address of what the preview's frames load (D17)
@@ -157,9 +158,11 @@ class Session:
         return path
 
 
-def create_app(script: Path, engine: str = "kokoro", hosts: Iterable[str] = LOCAL) -> Starlette:
-    """The studio for `script`, answering to the host names in `hosts` only (#93)."""
-    session = Session(script, engine)
+def create_app(script: Path, engine: str = "kokoro", hosts: Iterable[str] = LOCAL,
+               local_network: bool = False) -> Starlette:
+    """The studio for `script`, answering to the host names in `hosts` only (#93). Its builds' pages
+    reach only public addresses, unless `local_network`."""
+    session = Session(script, engine, local_network)
 
     async def index(request: Request) -> Response:
         return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
@@ -505,11 +508,11 @@ def server(app: Starlette, host: str, port: int):
 
 
 def serve(script: Path, host: str, port: int, open_browser: bool = False, engine: str = "kokoro",
-          allow: Iterable[str] = ()) -> None:
+          allow: Iterable[str] = (), local_network: bool = False) -> None:
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{port}/"
     print(f"narrate studio: {script} at {url} (Ctrl-C to stop)", flush=True)
     if open_browser:
         import webbrowser
 
         webbrowser.open(url)
-    server(create_app(script, engine, allowed(host, allow)), host, port).run()
+    server(create_app(script, engine, allowed(host, allow), local_network), host, port).run()

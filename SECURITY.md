@@ -39,7 +39,7 @@ and not a vulnerability:
   they're captured; [#84](https://github.com/bricef/narrate/issues/84) tracks
   limiting them to the project's files.
 - **`--allow-local-network` lets pages reach local addresses.** Given to
-  `narrate build`, or `narrate serve`, or set as
+  `narrate build`, `narrate studio`, or `narrate serve`, or set as
   `NARRATE_ALLOW_LOCAL_NETWORK`, it lets the pages a build captures reach
   this machine and private networks. Only give it to builds whose scripts you
   trust.

@@ -80,7 +80,7 @@ The studio is a web app for writing a script, served from your computer.
       `--regenerate`, which takes the page afresh and keeps the new capture.
     - The preview then shows the new capture.
     - A page on this machine, such as your dev server, needs the studio
-      started with `NARRATE_ALLOW_LOCAL_NETWORK=1`
+      started with `--allow-local-network` or `NARRATE_ALLOW_LOCAL_NETWORK=1`
       ([Build a video](#build-a-video)).
   - **Overlays** lie over the frame as they will in the video, and scrub and
     play like HTML scenes.
@@ -257,8 +257,9 @@ narrate build project.zip                 # a ZIP of the script and its files
   address.
   - **Your own dev server:** `--allow-local-network` lets pages reach this
     machine and private networks, so `render:web` can capture
-    `http://localhost:3000`. `NARRATE_ALLOW_LOCAL_NETWORK=1` does the same,
-    and reaches the studio's builds when you start the studio with it.
+    `http://localhost:3000`. `narrate studio --allow-local-network` passes it
+    to the studio's builds and scene renders, and `NARRATE_ALLOW_LOCAL_NETWORK=1`
+    does the same for both.
   - **Without it:** a `render:web` capture of a local address stops the
     build, naming the address. Anything else a page asks of one is refused,
     and the build notes it.
@@ -590,6 +591,7 @@ renders, so for builds that change only when you say so, pin a
 | `elevenlabs-api-key` | none | an ElevenLabs key, from a secret |
 | `subtitles` | none | the subtitles for this build, as `--subtitles` (the script decides when empty) |
 | `transcript` | `false` | `true` also writes a transcript, as `--transcript` |
+| `allow-local-network` | `false` | `true` lets captured pages reach this machine and private networks, as `--allow-local-network`, and runs the container with `--network host` |
 | `image` | the release's | the narrate image to build with, such as `ghcr.io/bricef/narrate:latest` |
 
 Outputs: `video-file`, `poster-file`, `srt-file` and `vtt-file` when subtitles
@@ -605,6 +607,12 @@ are on, and `transcript-file` when a transcript is asked for.
   the next release.
 - **From your own composite action,** set `image`: GitHub can give a nested
   action its caller's ref, and so the wrong image.
+- **Local servers (`allow-local-network`):** passes `--allow-local-network`
+  and runs the container with `--network host`, so captured pages can reach
+  a server started earlier in the job (such as `http://localhost:3000`) on a
+  Linux runner. On Docker Desktop (macOS or Windows), `--network host` shares
+  the Docker VM's network rather than the host's loopback unless Docker
+  Desktop's host networking is enabled.
 - The voice model and synthesised speech are cached between runs, so
   unchanged paragraphs cost nothing.
 - Paths must be inside the repository checkout.
@@ -858,7 +866,7 @@ models, the cache and the ElevenLabs key, and prints a fix for each problem.
 
 | Command | Does |
 | --- | --- |
-| `narrate studio SCRIPT [--open]` | edit the script in a web app (`--tts` for its engine; `--host`, `--port` to serve elsewhere; `--allow-host` for each other name it's opened by) |
+| `narrate studio SCRIPT [--open]` | edit the script in a web app (`--tts` for its engine; `--host`, `--port` to serve elsewhere; `--allow-host` for each other name it's opened by; `--allow-local-network` lets its builds' pages reach local addresses) |
 | `narrate serve` | serve narrate over HTTP for your own programs (`--host`, `--port`, `--allow-host`, `--data`, `--workers`, `--tts`, `--prices`; `--allow-local-network` lets build jobs' pages reach local addresses) |
 | `narrate build SCRIPT [-o OUT.mp4]` | render a video (`SCRIPT` may be a `.zip`; `--source` picks the script inside; `--scenes 3-5` builds just those; `--subtitles MODE` and `--transcript` choose the extra outputs; `--regenerate` retakes web captures; `--allow-local-network` lets pages reach this machine and private networks; `--usage FILE` records what it spent) |
 | `narrate audio SCRIPT [-o OUT]` | render the narration only (also takes `--subtitles`, `--transcript` and `--usage`) |

@@ -1,10 +1,16 @@
 """Builds from the studio (#55): `narrate build` in a child process, with progress, cancel and errors."""
 
+import os
 import time
+from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
 
+from narrate import cli
+from narrate.child import Outcome
+from narrate.studio import builds as studio_builds
+from narrate.studio import server as studio_server
 from narrate.studio.server import create_app
 
 
@@ -99,3 +105,79 @@ def test_a_scene_renders_into_scratch_and_is_reused(studio):
     assert client.post("/api/scenes/2/render").status_code == 202  # a new text renders again
     assert wait_scene(client)["state"] == "done"
     assert client.post("/api/scenes/render/cancel").status_code == 409  # nothing running now
+
+
+def test_studio_cli_forwards_allow_local_network_and_ignores_dotenv(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("NARRATE_ALLOW_LOCAL_NETWORK", raising=False)
+    monkeypatch.chdir(tmp_path)
+    script = tmp_path / "s.md"
+    script.write_text("Hello.\n")
+    (tmp_path / ".env").write_text("NARRATE_ALLOW_LOCAL_NETWORK=1\n")
+    apps = []
+
+    class FakeServer:
+        def __init__(self, app, host, port):
+            apps.append(app)
+
+        def run(self):
+            pass
+
+    monkeypatch.setattr(studio_server, "server", FakeServer)
+    assert cli.main(["studio", str(script)]) == 0
+    assert apps[-1].state.session.local_network is False
+    assert "NARRATE_ALLOW_LOCAL_NETWORK" not in os.environ
+    assert "ignoring NARRATE_ALLOW_LOCAL_NETWORK" in capsys.readouterr().err
+
+    assert cli.main(["studio", str(script), "--allow-local-network"]) == 0
+    assert apps[-1].state.session.local_network is True
+
+
+def test_studio_builds_and_scene_renders_forward_allow_local_network(tmp_path, monkeypatch):
+    monkeypatch.delenv("NARRATE_ALLOW_LOCAL_NETWORK", raising=False)
+    monkeypatch.setenv("NARRATE_CACHE", str(tmp_path / "cache"))
+    script = tmp_path / "s.md"
+    script.write_text("---\nsize: 320x180\nallow-local-network: true\n---\n\nFirst.\n\n---\n\nSecond.\n")
+    calls = []
+
+    class FakeChild:
+        def __init__(self, args, cwd, on_progress=lambda _: None, env=None):
+            calls.append((args, cwd, env))
+            self.out = Path(args[args.index("-o") + 1])
+
+        async def run(self):
+            self.out.parent.mkdir(parents=True, exist_ok=True)
+            self.out.write_bytes(b"mp4")
+            self.out.with_suffix(".jpg").write_bytes(b"jpg")
+            return Outcome(0, f"{self.out.name} (1.0s video, built in 0.1s); {self.out.with_suffix('.jpg').name}")
+
+        def cancel(self):
+            pass
+
+    monkeypatch.setattr(studio_builds, "Child", FakeChild)
+
+    with TestClient(create_app(script, "silent", hosts=["testserver"], local_network=True)) as client:
+        assert client.post("/api/build").status_code == 202
+        assert wait(client)["state"] == "done"
+        assert client.post("/api/scenes/2/render").status_code == 202
+        assert wait_scene(client)["state"] == "done"
+        assert client.post("/api/scenes/2/render", json={"regenerate": True}).status_code == 202
+        assert wait_scene(client)["state"] == "done"
+
+    assert len(calls) == 3
+    for args, _, env in calls:
+        assert "--allow-local-network" in args
+        assert env is None
+    assert ["--scenes", "2"] == [a for a in calls[1][0] if a in ("--scenes", "2", "--regenerate")]
+    assert ["--scenes", "2", "--regenerate"] == [a for a in calls[2][0] if a in ("--scenes", "2", "--regenerate")]
+
+    calls.clear()
+    with TestClient(create_app(script, "silent", hosts=["testserver"])) as client:
+        assert client.post("/api/build", json={"allow_local_network": True}).status_code == 202
+        assert wait(client)["state"] == "done"
+        assert client.post("/api/scenes/2/render", json={"allow_local_network": True}).status_code == 202
+        assert wait_scene(client)["state"] == "done"
+
+    assert len(calls) == 2
+    for args, _, env in calls:
+        assert "--allow-local-network" not in args
+        assert env is None
