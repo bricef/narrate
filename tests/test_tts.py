@@ -155,3 +155,43 @@ def test_the_builder_stretches_v4_speech_instead_of_asking_for_a_speed(monkeypat
         assert speeds == ([1.2] if model == "eleven_multilingual_v2" else [None])
     assert seconds["eleven_multilingual_v2"] == pytest.approx(1.0, abs=0.02)  # the engine's own speed
     assert seconds["eleven_v4"] == pytest.approx(1 / 1.2, abs=0.02)  # stretched by narrate
+
+
+def test_kokoro_engine_passes_short_espeak_config(monkeypatch, tmp_path):
+    import espeakng_loader
+    import kokoro_onnx
+    import onnxruntime as rt
+
+    from narrate import phonetics
+
+    models = tmp_path / "m"
+    models.mkdir()
+    for name in tts.MODEL_FILES:
+        (models / name).touch()
+    long_data = tmp_path / ("a" * 150) / "espeak-ng-data"
+    long_data.mkdir(parents=True)
+    (long_data / "phontab").write_bytes(b"phontab")
+    assert len(str(long_data)) >= phonetics.ESPEAK_DATA_LIMIT
+
+    tools = tmp_path / "t"
+    monkeypatch.setenv("NARRATE_TOOLS", str(tools))
+    monkeypatch.setattr(tts, "model_dir", lambda: models)
+    monkeypatch.setattr(espeakng_loader, "get_data_path", lambda: str(long_data))
+    monkeypatch.setattr(rt, "InferenceSession", lambda *a, **kw: object())
+
+    captured = []
+
+    def fake_from_session(session, voices_path, **kwargs):
+        captured.append((voices_path, kwargs))
+        return object()
+
+    monkeypatch.setattr(kokoro_onnx.Kokoro, "from_session", fake_from_session)
+
+    tts.KokoroSynth()._engine()
+    assert len(captured) == 1
+    cfg = captured[0][1]["espeak_config"]
+    dest = Path(cfg.data_path)
+    assert dest.parent == tools and dest.name.startswith("espeak-")
+    assert cfg.data_path == str(phonetics._espeak_data_dir(long_data)[0])
+    assert (dest / "phontab").is_file()
+    assert len(cfg.data_path.encode("utf-8")) < phonetics.ESPEAK_DATA_LIMIT

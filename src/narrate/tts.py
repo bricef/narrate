@@ -26,7 +26,7 @@ from typing import Protocol
 
 import numpy as np
 
-from .phonetics import PHONETIC_STYLES, phonemize, to_ipa
+from .phonetics import PHONETIC_STYLES, espeak_config, phonemize, to_ipa
 from .text import Speech, speech_text
 
 JOIN_SECONDS = 0.06  # between segments synthesised as separate requests
@@ -436,7 +436,9 @@ class KokoroSynth:
             options.add_session_config_entry("session.intra_op.allow_spinning", "0")
             session = rt.InferenceSession(str(self._models / MODEL_FILES[0]), options,
                                           providers=["CPUExecutionProvider"])
-            self._local.kokoro = Kokoro.from_session(session, str(self._models / MODEL_FILES[1]))
+            self._local.kokoro = Kokoro.from_session(
+                session, str(self._models / MODEL_FILES[1]), espeak_config=espeak_config()
+            )
         return self._local.kokoro
 
     def resolve(self, name: str | None, lang: str | None, notes: set[str]) -> Voice:

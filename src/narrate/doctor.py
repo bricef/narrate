@@ -175,6 +175,27 @@ def check_kokoro() -> Check:
     return Check("kokoro models", True, f"{model_dir()} ({size:.0f} MB)")
 
 
+def check_kokoro_phonemizer() -> Check:
+    from . import phonetics
+
+    try:
+        data_path = phonetics.ensure_espeak_data()
+        phonemes = phonetics.phonemize("hello", "en-us")
+    except ImportError as e:
+        return Check("kokoro phonemizer", False, f"Kokoro phonemizer unavailable ({e})",
+                     "reinstall narrate (kokoro-onnx and espeakng-loader)")
+    except OSError as e:
+        return Check("kokoro phonemizer", False, f"can't prepare espeak-ng data: {e}",
+                     "ensure NARRATE_TOOLS is writable (see cache check)")
+    except RuntimeError as e:
+        return Check("kokoro phonemizer", False, str(e),
+                     "reinstall kokoro-onnx and espeakng-loader, or install espeak-ng")
+    if not phonemes.strip():
+        return Check("kokoro phonemizer", False, "espeak-ng returned no phonemes",
+                     "reinstall kokoro-onnx and espeakng-loader")
+    return Check("kokoro phonemizer", True, f"espeak-ng ready ({data_path})")
+
+
 def check_stt() -> Check:
     from .stt import model_dir, model_name
 
@@ -206,7 +227,7 @@ def _subfolders(folder: Path) -> list[Path]:
 
 def cache_folders() -> list[Path]:
     """The folders in narrate's caches that the next build may write to (they may not exist yet)."""
-    from . import mermaid, music, stt, tts
+    from . import mermaid, music, phonetics, stt, tts
 
     speech = tts.cache_dir()
     folders = [speech / "stt"]  # transcripts
@@ -223,6 +244,8 @@ def cache_folders() -> list[Path]:
         tracks: not all((tracks / f"{name}.wav").exists() for name in music.SYNTHS),
         stt.model_dir(): not any(stt.model_dir().rglob("model.bin")),
     }
+    if espeak_data := phonetics.pending_espeak_data_dir():
+        pending[espeak_data] = True
     return folders + [folder for folder, missing in pending.items() if missing]
 
 
@@ -282,5 +305,5 @@ def check_elevenlabs() -> Check:
 
 
 def run_checks() -> list[Check]:
-    return [*check_ffmpeg(), check_chromium(), check_fonts(), check_kokoro(), check_stt(), check_mermaid(),
-            check_cache(), check_elevenlabs()]
+    return [*check_ffmpeg(), check_chromium(), check_fonts(), check_kokoro(), check_kokoro_phonemizer(),
+            check_stt(), check_mermaid(), check_cache(), check_elevenlabs()]
